@@ -14,7 +14,7 @@ module mic_test_top (
     output wire [9:0] ledr
 );
     wire srst_n;
-    reset_sync u_rs (.clk(clk), .arst_n(rst_n), .rst_n(srst_n));
+    reset_sync_n u_rs (.clk(clk), .arst_n(rst_n), .rst_n(srst_n));
 
     // ---------- capture (same as tx_board_spi.v) ----------
     wire       bclk_rise, bclk_fall;

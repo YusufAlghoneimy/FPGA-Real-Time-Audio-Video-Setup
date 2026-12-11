@@ -1,178 +1,144 @@
-# Real-Time Audio over an FPGA Network
+# Real-Time Audio and Video Streaming between FPGAs
 
-Networks course project, GIU. Two Terasic DE10-Lite boards (MAX 10, 50 MHz).
-FPGA 1 records an INMP441 microphone over I2S and sends the audio over three
-jumper wires (SPI) to FPGA 2, which checks every packet and plays it on a
-PCM5102A DAC. Mic to speaker delay is about 8.3 ms.
+Networks course project, GIU. Two Terasic DE10-Lite boards (MAX 10, 50 MHz)
+joined by one Ethernet style link of six jumper wires. Board A sends live
+video and live microphone audio; Board B shows the video on a VGA monitor
+and plays the audio on a PCM5102A DAC. Audio and video share the link as
+UDP traffic: the same MAC and IP addresses, told apart by their UDP port
+(5000 for video, 5001 for audio).
+
+This repository is the **audio part** (Yusuf). The video part, the link and
+the shared `top.v` are in the video repository (Ayad):
+https://github.com/eoD-141/Video-Stream-Transmission-Between-FPGAs-
+How the two join is written down in [docs/INTERFACE.md](docs/INTERFACE.md).
 
 ![Wiring](docs/wiring.png)
+
+## How audio travels
+
+1. **Board A.** The INMP441 mic is read over I2S at 48.83 kHz, 24 bits.
+   Samples wait in a 256 sample FIFO. `audio_pkt_source` groups 80 samples
+   (1.64 ms) into one packet and offers it to the link.
+2. **Link.** The packet goes out as a normal 294 byte frame of the video
+   link: Ethernet II, IPv4, UDP port 5001, an 8 byte header with the audio
+   sequence number, and 240 bytes of audio. The Ethernet CRC and the IP
+   checksum protect it. Video lines go first; audio fits in the gaps.
+3. **Board B.** The video receiver checks the frame and hands the audio to
+   `audio_pkt_sink`, which rebuilds the 80 samples, hides lost packets, and
+   fills a 1024 sample jitter buffer. `rx_playback` plays it through the
+   DAC, nudging its rate so the two boards' crystals never drift apart.
+
+Mic to speaker delay is about 8.3 ms.
+
+If 1 or 2 packets in a row are lost, the next good packet is played in
+their place, so the sound continues without a gap. Playback keeps about 300
+samples (6 ms) in reserve.
 
 ## Folders
 
 ```
 rtl/
-  common/        reset_sync, sync_fifo, crc32_eth, i2s_clkgen (used by both boards)
-  fpga1_tx/      FPGA 1: top level, I2S receiver, packet builder, SPI master
-  fpga2_rx/      FPGA 2: top level, SPI slave, packet parser, playback, I2S transmitter
-  board_tests/   mic_test_top and dac_test_top, to check each part on its own
-sim/             testbenches for every module, plus run_all.do for ModelSim
+  common/        sync_fifo, i2s_clkgen, reset_sync_n (board tests only)
+  audio_tx/      i2s_rx, audio_pkt_source, audio_tx      (Board A)
+  audio_rx/      audio_pkt_sink, rx_playback, i2s_clkgen_nco, i2s_tx, audio_rx   (Board B)
+  board_tests/   mic_test_top, dac_test_top, audio_loop_top
+sim/             testbenches and run_all.do for ModelSim
+  video_link/    copy of the video repository's link modules, for tb_audio_link
 quartus/
-  fpga1_tx/      main design for FPGA 1, pins already assigned
-  fpga2_rx/      main design for FPGA 2, pins already assigned
-  fpga1_mictest/ mic only test (LEDs show loudness)
-  fpga2_dactest/ DAC only test (plays a 763 Hz tone)
-bitstreams/      ready .sof files: tx_board, rx_board, mic_test
-hmi/             browser model of the whole system (open in Chrome)
-docs/            wiring diagram (PNG and PDF) and the audio test result
-tools/           scripts to play a WAV file through the real RTL
+  fpga1_mictest/   mic only (LEDs show loudness)
+  fpga2_dactest/   DAC only (plays a 763 Hz tone)
+  audio_loopback/  mic to DAC on one board through the new packet code
+docs/            wiring diagram, INTERFACE.md for the merge
+tools/wiring/    script that draws the wiring diagram
+legacy_spi/      the earlier audio only design over a 3 wire SPI link,
+                 complete and working, kept as a fallback demo
 ```
-
-## Build and program
-
-1. Open `quartus/fpga1_tx/tx_board.qpf` in Quartus Prime Lite and press **Compile**.
-2. Connect FPGA 1 by USB, open **Tools > Programmer**, choose **USB-Blaster**
-   under Hardware Setup, add `output_files/tx_board.sof` and press **Start**.
-3. Do the same for FPGA 2 with `quartus/fpga2_rx/rx_board.qpf`.
-
-To skip compiling, program the files in `bitstreams/` directly. A `.sof` is
-lost when the board is switched off; to keep the design after a power cycle,
-program the `.pof` that Quartus makes in `output_files/`.
-
-Quartus 25.1 Lite results:
-
-| Design | Logic elements | Memory bits | Fmax (clock is 50 MHz) |
-|---|---|---|---|
-| tx_board | 489 | 6,144 | 83.9 MHz |
-| rx_board | 1,001 | 27,456 | 72.0 MHz |
-| mic_test | 299 | 6,144 | 121.5 MHz |
-
-dac_test passes in simulation but has not been compiled in Quartus yet.
 
 ## Wiring
 
-The full diagram is in [docs/wiring.pdf](docs/wiring.pdf). Pin numbers are the
-ones printed next to the 2x20 GPIO header.
+Full diagram: [docs/wiring.pdf](docs/wiring.pdf). Pin numbers are the ones
+printed next to the 2x20 GPIO header.
 
-**Link between the boards.** Every wire goes straight across.
+**Link between the boards** (video team's design). Every wire goes from
+Board A to Board B.
 
-| Signal | FPGA 1 pin | FPGA 2 pin |
+| Signal | Board A pin | Board B pin |
 |---|---|---|
-| SCLK | 1 | 1 |
-| MOSI | 3 | 3 |
-| CS | 5 | 5 |
+| CLK | 1 | 23 |
+| TX_EN | 2 | 24 |
+| TXD0 to TXD3 | 3, 4, 5, 6 | 25, 26, 27, 28 |
 | GND | 12 | 12 |
 
-The ground wire is required. Keep the four wires short (under 20 cm) and
-together.
+**Mic on Board A, DAC on Board B.**
 
-**Mic and DAC.**
+| Header pin | INMP441 (Board A) | Header pin | PCM5102A (Board B) |
+|---|---|---|---|
+| 31 | SCK | 32 | BCK |
+| 33 | WS | 34 | LCK |
+| 35 | SD | 36 | DIN |
+| 29 (3.3 V) | VDD | 11 (5 V) | VIN |
+| 30 (GND) | GND, and L/R to GND | 30 (GND) | GND |
+| | | 29 (3.3 V) | XSMT |
 
-| Header pin | FPGA 1: INMP441 | FPGA 2: PCM5102A |
+On the PCM5102A board, SCK, FLT, DEMP and FMT go to GND. Plug powered or
+AUX speakers into its 3.5 mm jack. Header pin 11 carries 5 V and must never
+touch a GPIO pin or the mic. The mic and the DAC use different pins, so the
+same bitstream can run on both boards without any pin changing direction.
+
+## Board tests (no video part needed)
+
+Open each `.qpf` in Quartus Prime Lite, press **Compile**, then program the
+`.sof` from `output_files` with **Tools > Programmer**.
+
+| Project | What to do | What you should see or hear |
 |---|---|---|
-| 31 | SCK | BCK |
-| 33 | WS | LCK |
-| 35 | SD | DIN |
-| 29 (3.3 V) | VDD | XSMT |
-| 11 (5 V) | | VIN |
-| 30 (GND) | GND, and L/R to GND | GND |
+| `fpga1_mictest` | mic on pins 31/33/35 | LEDR0 to LEDR8 rise and fall with your voice, LEDR9 stays off |
+| `fpga2_dactest` | DAC on pins 32/34/36, speaker on the jack | a steady 763 Hz tone, LEDR0 blinks |
+| `audio_loopback` | mic and DAC on the same board | you hear yourself, LEDR0 on. With SW0 up every 50th packet is dropped: LEDR1 lights but the sound stays clean |
 
-On the PCM5102A board, SCK, FLT, DEMP and FMT go to GND. Plug powered or AUX
-speakers into its 3.5 mm jack; it is a line output and cannot drive bare
-earphones well. Header pin 11 carries 5 V and must never touch a GPIO pin or
-the mic.
+`audio_loopback` moves every packet exactly the way the link will, so a
+clean sound there means the new packet code works on real hardware.
 
-## Power up and reset
-
-Switch both boards on together, or FPGA 2 first. KEY0 on either board is its
-reset. Resetting FPGA 2 is harmless at any time. Resetting FPGA 1 while it runs
-cuts one packet short, so FPGA 2's error LEDs light; press KEY0 on FPGA 2 to
-clear them.
-
-## LEDs
-
-| LED | FPGA 1 | FPGA 2 |
-|---|---|---|
-| LEDR0 | sample buffer overflow (should stay off) | audio is playing |
-| LEDR1 | SPI underrun (should stay off) | a corrupted packet arrived |
-| LEDR2 | | a packet went missing |
-| LEDR3 | | buffer ran dry or overflowed |
-
-Error LEDs stay on until that board is reset. On a clean link only FPGA 2's
-LEDR0 is on.
-
-## How the link works
-
-FPGA 1 groups 120 samples (2.46 ms of audio) into a 372 byte packet: "AU",
-version 2, sample count, a 32 bit sequence number, 120 samples of 24 bits and
-a CRC32. It sends the packet at 3.125 MHz, so the wire is busy 0.95 ms out of
-every 2.46 ms. FPGA 2 checks the CRC, stores good packets in a jitter buffer
-and plays them, adjusting its playback rate so the two crystals never drift
-apart.
-
-Protection for real wires:
-
-- Spikes shorter than about 20 ns on SCLK or CS are ignored.
-- If FPGA 2 starts while FPGA 1 is mid packet, that partial packet is ignored.
-- If 1 or 2 packets are lost, the next good packet is played in their place.
-- Playback keeps about 300 samples (6 ms) in reserve, so one lost packet never
-  empties the buffer.
-- With the cable unplugged, CS rests high and FPGA 2 ignores the floating
-  wires. An unplugged mic reads as silence.
+Quartus keeps working with the spaces and `&` in this folder's name; if a
+tool ever complains, copy the folder to a path without them.
 
 ## Tests
 
-In the ModelSim Transcript:
+In the ModelSim Transcript (keep the braces):
 
 ```
-cd <repo folder>/sim
+cd {C:/fpga/RealTimeAudio&VideoStreaming FPGA/sim}
 do run_all.do
 ```
 
-This runs 12 unit tests and 3 full system scenarios (clean wires; rough wires
-with spikes, noise and lost packets; FPGA 2 starting mid packet). Each test
-ends with one PASS or FAIL line. To run one test:
+| Test | What it checks |
+|---|---|
+| tb_sync_fifo, tb_i2s_clkgen, tb_i2s_rx, tb_i2s_tx, tb_playback, tb_mic_test, tb_dac_test | the parts kept from the SPI design |
+| tb_audio_pkt_source | 40 packets, 3200 samples in order, halves split right, sequence 0, 1, 2 ..., slow and fast readers, a packet never changes while it is read |
+| tb_audio_pkt_sink | in order; 1, 2 and 5 packets missing; a broken packet; sequence wrap; sender reset; buffer full |
+| tb_audio_loop | the one board loopback with SW0 up: every dropped packet concealed |
+| tb_audio_link, scenario 0 | 0.3 s over the video team's real link (udp_ip_tx, mac_tx, mii_tx, wires, mii_rx, mac_rx, udp_ip_rx), with a video line every 278 us and the two boards 100 ppm apart: every sample bit exact |
+| tb_audio_link, scenario 1 | same, with 3 audio frames and 13 video frames corrupted on the wire: the Ethernet CRC drops them, all 3 audio packets are concealed, playback never breaks |
+
+Last result (Icarus Verilog 12): all 12 pass.
 
 ```
-vsim -onfinish stop work.tb_spi_slave
-run -all
-quit -sim
+tb_audio_link, scenario 0
+audio packets sent 183, received 183, lost 0, concealed 0
+video lines received 1079
+played 14299 samples after lock: 14299 in order
+PASS: audio over the Ethernet/UDP link, scenario 0
+
+tb_audio_link, scenario 1
+audio packets sent 183, received 180, lost 3, concealed 3
+video lines received 1066, frames hit on the wire: audio 3, video 13, FCS errors 16
+played 14298 samples after lock: 14293 in order, 3 concealed packets, 3 repeats
+PASS: audio over the Ethernet/UDP link, scenario 1
 ```
 
-### Audio file test
-
-`tools/audio_test` plays a real WAV file through the actual RTL of both boards
-and compares what reaches the DAC with what the mic sent. With clean wires all
-158,400 samples came out bit exact. With faulty wires 4 packets were concealed
-and everything else matched.
-
-![Audio test](docs/audio_test.png)
-
-To run it (Python with numpy, scipy, soundfile and matplotlib, plus Icarus
-Verilog):
-
-```
-cd tools/audio_test
-python make_input.py your_file.wav
-mkdir s0 s1
-iverilog -g2012 -o tb_audio.vvp -Ptb_audio.SCENARIO=0 tb_audio.v ../../rtl/*/*.v
-vvp tb_audio.vvp
-mv out.hex s0/
-iverilog -g2012 -o tb_audio.vvp -Ptb_audio.SCENARIO=1 tb_audio.v ../../rtl/*/*.v
-vvp tb_audio.vvp
-mv out.hex s1/
-python analyze.py
-```
-
-The simulation checks the digital path only. The mic's analog side, the DAC's
-analog output, the speaker and the room are not modelled.
-
-## HMI
-
-Open `hmi/fpga_audio_hmi.html` (or the upgraded version) in Chrome or Edge. It
-runs a model of this design in the browser with the same packet format, CRC32,
-concealment, buffer sizes and drift control, checked against the ModelSim
-system tests. Feed it an audio file, a test signal or the laptop mic, inject
-faults, pull wires and watch the packets and the buffer.
+Until the video side adds the UDP port 5001 (docs/INTERFACE.md),
+`tb_audio_link` tells audio from video by line number (audio is line 0,
+the video stand-in uses lines 1 to 119). Everything else is the real link.
 
 ## Things only real hardware can show
 

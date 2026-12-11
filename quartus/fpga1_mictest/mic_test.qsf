@@ -9,9 +9,9 @@ set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
 
 set_global_assignment -name SDC_FILE mic_test.sdc
 set_global_assignment -name VERILOG_FILE ../../rtl/board_tests/mic_test_top.v
-set_global_assignment -name VERILOG_FILE ../../rtl/common/reset_sync.v
+set_global_assignment -name VERILOG_FILE ../../rtl/common/reset_sync_n.v
 set_global_assignment -name VERILOG_FILE ../../rtl/common/i2s_clkgen.v
-set_global_assignment -name VERILOG_FILE ../../rtl/fpga1_tx/i2s_rx.v
+set_global_assignment -name VERILOG_FILE ../../rtl/audio_tx/i2s_rx.v
 set_global_assignment -name VERILOG_FILE ../../rtl/common/sync_fifo.v
 
 # clk = MAX10_CLK1_50, rst_n = KEY0, mic on GPIO header pins 31/33/35

@@ -13,7 +13,7 @@ module dac_test_top (
     output wire led
 );
     wire srst_n;
-    reset_sync u_rs (.clk(clk), .arst_n(rst_n), .rst_n(srst_n));
+    reset_sync_n u_rs (.clk(clk), .arst_n(rst_n), .rst_n(srst_n));
 
     wire       bclk_rise, bclk_fall;
     wire [5:0] bit_idx;
