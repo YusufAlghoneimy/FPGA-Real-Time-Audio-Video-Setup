@@ -1,0 +1,6 @@
+QUARTUS_VERSION = "25.1"
+DATE = "20:45:00  October 14, 2026"
+
+# Revisions
+
+PROJECT_REVISION = "tx_board"

@@ -1,0 +1,20 @@
+# Quartus build output (rebuilt on every compile)
+db/
+incremental_db/
+output_files/
+simulation/
+greybox_tmp/
+*.qws
+*.bak
+*.rpt
+*.summary
+*.smsg
+*.done
+*.jdi
+
+# ModelSim / Icarus
+sim/work/
+*.wlf
+*.vcd
+transcript
+*.vvp

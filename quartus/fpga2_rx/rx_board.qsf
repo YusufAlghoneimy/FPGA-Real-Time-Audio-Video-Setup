@@ -1,0 +1,74 @@
+# FPGA-2, receiver (SPI -> DAC). Terasic DE10-Lite, MAX 10 10M50DAF484C7G.
+# Open rx_board.qpf in Quartus and press Compile. Pins are already assigned.
+# The SPI pins are in the same header positions as on FPGA-1.
+
+set_global_assignment -name FAMILY "MAX 10"
+set_global_assignment -name DEVICE 10M50DAF484C7G
+set_global_assignment -name TOP_LEVEL_ENTITY rx_board_spi
+set_global_assignment -name ORIGINAL_QUARTUS_VERSION 25.1STD.0
+set_global_assignment -name LAST_QUARTUS_VERSION "25.1std.0 Lite Edition"
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name NUM_PARALLEL_PROCESSORS ALL
+set_global_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION OFF
+
+# ---------------- design files ----------------
+set_global_assignment -name SDC_FILE rx_board.sdc
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/rx_board_spi.v
+set_global_assignment -name VERILOG_FILE ../../rtl/common/reset_sync.v
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/spi_slave.v
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/spi_pkt_parser.v
+set_global_assignment -name VERILOG_FILE ../../rtl/common/crc32_eth.v
+set_global_assignment -name VERILOG_FILE ../../rtl/common/sync_fifo.v
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/rx_playback.v
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/i2s_clkgen_nco.v
+set_global_assignment -name VERILOG_FILE ../../rtl/fpga2_rx/i2s_tx.v
+
+# ---------------- pins (DE10-Lite User Manual) ----------------
+#   clk          PIN_P11   MAX10_CLK1_50
+#   rst_n        PIN_B8    KEY0 (pressed = reset)
+#   spi_sclk     PIN_V10   GPIO header pin 1  (GPIO_0)
+#   spi_mosi     PIN_V9    GPIO header pin 3  (GPIO_2)
+#   spi_cs_n     PIN_V8    GPIO header pin 5  (GPIO_4)
+#   bclk         PIN_AA7   GPIO header pin 31 (GPIO_26) -> DAC BCLK
+#   ws           PIN_AA6   GPIO header pin 33 (GPIO_28) -> DAC LRC / LRCK
+#   dac_sd       PIN_AA5   GPIO header pin 35 (GPIO_30) -> DAC DIN
+#   led_playing  PIN_A8    LEDR0
+#   led_crc_err  PIN_A9    LEDR1
+#   led_lost     PIN_A10   LEDR2
+#   led_problem  PIN_B10   LEDR3
+set_location_assignment PIN_P11 -to clk
+set_location_assignment PIN_B8 -to rst_n
+set_location_assignment PIN_V10 -to spi_sclk
+set_location_assignment PIN_V9 -to spi_mosi
+set_location_assignment PIN_V8 -to spi_cs_n
+set_location_assignment PIN_AA7 -to bclk
+set_location_assignment PIN_AA6 -to ws
+set_location_assignment PIN_AA5 -to dac_sd
+set_location_assignment PIN_A8 -to led_playing
+set_location_assignment PIN_A9 -to led_crc_err
+set_location_assignment PIN_A10 -to led_lost
+set_location_assignment PIN_B10 -to led_problem
+
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
+set_instance_assignment -name IO_STANDARD "3.3 V SCHMITT TRIGGER" -to rst_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to spi_sclk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to spi_mosi
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to spi_cs_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to bclk
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ws
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to dac_sd
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_playing
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_crc_err
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_lost
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led_problem
+
+# With the cable unplugged, CS rests high (not selected), so the slave
+# ignores whatever noise appears on SCLK and MOSI
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to spi_cs_n
+
+set_global_assignment -name PARTITION_NETLIST_TYPE SOURCE -section_id Top
+set_global_assignment -name PARTITION_FITTER_PRESERVATION_LEVEL PLACEMENT_AND_ROUTING -section_id Top
+set_global_assignment -name PARTITION_COLOR 16764057 -section_id Top
+set_instance_assignment -name PARTITION_HIERARCHY root_partition -to | -section_id Top
